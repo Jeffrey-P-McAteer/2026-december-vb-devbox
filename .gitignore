@@ -1,0 +1,27 @@
+out
+bin
+build
+target
+.venv
+.env
+
+/simulator/data
+/simulator/data/*
+data
+
+/secrets
+/secrets/*
+secrets
+
+# Macos fileystems
+.DS_Store
+.localized
+__MACOSX/
+.AppleDouble
+.LSOverride
+Backups.backupdb
+.MobileBackups
+.MobileBackups.trash
+MobileBackups.trash
+tmbootpicker.efi
+
