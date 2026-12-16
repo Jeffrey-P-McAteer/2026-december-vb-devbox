@@ -1,0 +1,12 @@
+---
+- name: Configure Debian server
+  hosts: all
+  become: true
+  gather_facts: true
+
+  roles:
+    - base
+    - users
+    - packages
+    - services
+    - deployment

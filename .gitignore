@@ -13,6 +13,9 @@ data
 /secrets/*
 secrets
 
+# Ansible-generated files
+*.retry
+
 # Macos fileystems
 .DS_Store
 .localized

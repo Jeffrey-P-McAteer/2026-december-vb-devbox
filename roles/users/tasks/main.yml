@@ -1,0 +1,24 @@
+---
+- name: Ensure administrative account exists
+  ansible.builtin.user:
+    name: devbox-admin
+    groups: sudo
+    append: true
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: Install administrative SSH public key
+  ansible.posix.authorized_key:
+    user: devbox-admin
+    key: "{{ lookup('file', playbook_dir + '/secrets/admin_id_ed25519.pub') }}"
+    state: present
+
+- name: Allow administrative sudo access
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/devbox-admin
+    content: "devbox-admin ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"

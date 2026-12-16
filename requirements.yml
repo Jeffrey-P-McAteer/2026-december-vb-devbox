@@ -1,0 +1,9 @@
+# Should your local ansible ever NOT have a package, run the following:
+#
+# > ansible-galaxy collection install -r requirements.yml
+#
+---
+collections:
+  - name: ansible.posix
+
+

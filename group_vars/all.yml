@@ -1,0 +1,10 @@
+---
+managed_packages:
+  - git
+  - curl
+  - vim
+  - htop
+  - rsync
+
+managed_services: []
+#  - chrony

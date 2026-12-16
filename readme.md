@@ -19,7 +19,7 @@ Repo assumes we are running with
 Create the following files under `./secrets/` (`mkdir -p ./secrets`)
 
  - `./secrets/devbox-hostname.txt`
-    - `echo server-name.com > ./secrets/devbox-hostname.txt` or `echo 192.168.100.123 > ./secrets/devbox-hostname.txt`
+    - `echo server-name.com > ./secrets/devbox-hostname.txt` or `echo 192.168.250.2 > ./secrets/devbox-hostname.txt`
  - `./secrets/admin_id_ed25519`
     - `ssh-keygen -t ed25519 -f ./secrets/admin_id_ed25519`
 

@@ -1,0 +1,7 @@
+---
+- name: Install managed packages
+  ansible.builtin.apt:
+    name: "{{ managed_packages }}"
+    state: present
+    update_cache: true
+
