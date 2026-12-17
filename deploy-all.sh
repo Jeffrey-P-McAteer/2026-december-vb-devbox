@@ -29,4 +29,3 @@ ansible-playbook \
     --private-key "$KEY" \
     playbook.yml
 
-

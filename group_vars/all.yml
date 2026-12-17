@@ -1,10 +1,130 @@
 ---
+# These variables are used in Roles main.yml tasks and allow us to keep names / goals separate from install implementations
 managed_packages:
   - git
   - curl
   - vim
   - htop
   - rsync
+  # Basic system utilities
+  - ca-certificates
+  - curl
+  - wget
+  - git
+  - rsync
+  - sudo
+  - unzip
+  - zip
+  - jq
+  - tree
+  - tmux
+  - htop
+  - procps
+  - psmisc
+  - lsof
+  - file
+  # SSH and networking
+  - openssh-server
+  - openssh-client
+  - dnsutils
+  - iproute2
+  - iputils-ping
+  - net-tools
+  - socat
+  - nftables
+  # Development toolchains
+  - build-essential
+  - gcc
+  - g++
+  - clang
+  - lld
+  - make
+  - cmake
+  - ninja-build
+  - pkg-config
+  - gdb
+  - strace
+  - valgrind
+  - git-lfs
+  # Python / agent tooling prerequisites
+  - python3
+  - python3-dev
+  - python3-venv
+  - python3-pip
+  - python3-setuptools
+  - python3-wheel
+  - pipx
+  - libffi-dev
+  - libssl-dev
+  - libxml2-dev
+  - libxslt1-dev
+  # X11 and desktop infrastructure
+  - xorg
+  - xserver-xorg-core
+  - xserver-xorg-input-all
+  - xserver-xorg-video-all
+  - x11-xserver-utils
+  - x11-utils
+  - xauth
+  - xinit
+  - dbus-x11
+  - dbus-user-session
+  - xdg-utils
+  - xdg-user-dirs
+  - xdg-desktop-portal
+  - xdg-desktop-portal-gtk
+  - fonts-dejavu
+  - fonts-liberation
+  - fonts-noto-core
+  # XFCE desktop
+  - xfce4
+  - xfce4-goodies
+  - xfce4-terminal
+  - thunar
+  - thunar-volman
+  - mousepad
+  - lightdm
+  # Remote desktop - RDP
+  - xrdp
+  - xorgxrdp
+  # Remote desktop - VNC
+  - tigervnc-standalone-server
+  - tigervnc-tools
+  - tigervnc-common
+  # Web services and reverse proxy
+  - nginx
+  - apache2-utils
+  # Hardware monitoring and discovery
+  - pciutils
+  - usbutils
+  - lshw
+  - hwloc
+  - numactl
+  - lm-sensors
+  - smartmontools
+  - nvme-cli
+  - ethtool
+  - dmidecode
+  # Storage and filesystem tools
+  - acl
+  - attr
+  - quota
+  - xfsprogs
+  - e2fsprogs
+  - nvme-cli
+  # Multimedia and graphics diagnostics
+  - ffmpeg
+  - mesa-utils
+  - mesa-vulkan-drivers
+  - vulkan-tools
+  - libgl1
+  - libegl1
+  # System monitoring
+  - sysstat
+  - iotop
+  - iftop
+  - ncdu
+  - prometheus-node-exporter
 
 managed_services: []
 #  - chrony
