@@ -1,5 +1,6 @@
----
 # These variables are used in Roles main.yml tasks and allow us to keep names / goals separate from install implementations
+---
+# List of all packages we ensure are installed
 managed_packages:
   - git
   - curl
@@ -91,6 +92,13 @@ managed_packages:
   - tigervnc-standalone-server
   - tigervnc-tools
   - tigervnc-common
+  # Cockpit administration
+  - cockpit
+  - cockpit-system
+  - cockpit-storaged
+  - cockpit-networkmanager
+  - cockpit-packagekit
+  - cockpit-sosreport
   # Web services and reverse proxy
   - nginx
   - apache2-utils
@@ -124,7 +132,25 @@ managed_packages:
   - iotop
   - iftop
   - ncdu
-  - prometheus-node-exporter
+  # Nvidia SW
+  - nvidia-kernel-dkms
+  - nvidia-driver
+  # ThinLinc dependencies we have not already added
+  - xterm
+  - fonts-dejavu
+  - fonts-liberation
 
-managed_services: []
-#  - chrony
+# List of services we ensure are enabled & running
+managed_services:
+  - ssh
+  - xrdp
+  - xrdp-sesman
+
+# List of users; these are NOT created, but used for various access-control files for remote desktop sessions.
+developer_users:
+  - devbox-admin
+
+
+
+
+

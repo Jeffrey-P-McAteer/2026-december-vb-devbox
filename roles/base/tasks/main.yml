@@ -8,8 +8,50 @@
   ansible.builtin.apt:
     name:
       - ca-certificates
+      - python3-debian
       - curl
       - git
       - rsync
       - sudo
     state: present
+
+# Main Debian archive and updates
+- name: Enable Debian Trixie repositories
+  ansible.builtin.deb822_repository:
+    name: "{{ item.name }}"
+    types: "{{ ['deb', 'deb-src'] if enable_source_repositories | default(false) else ['deb'] }}"
+    uris: "{{ item.uri }}"
+    suites: "{{ item.suites }}"
+    components:
+      - main
+      - contrib
+      - non-free
+      - non-free-firmware
+    signed_by: /usr/share/keyrings/debian-archive-keyring.gpg
+    state: present
+  loop:
+    - name: debian-trixie
+      uri: https://deb.debian.org/debian
+      suites:
+        - trixie
+
+    - name: debian-trixie-updates
+      uri: https://deb.debian.org/debian
+      suites:
+        - trixie-updates
+
+    - name: debian-trixie-security
+      uri: https://deb.debian.org/debian-security
+      suites:
+        - trixie-security
+
+    - name: debian-trixie-backports
+      uri: https://deb.debian.org/debian
+      suites:
+        - trixie-backports
+
+- name: Refresh APT indexes after repository configuration
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+

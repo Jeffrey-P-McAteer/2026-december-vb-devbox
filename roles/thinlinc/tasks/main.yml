@@ -1,0 +1,43 @@
+---
+- name: Define ThinLinc version
+  ansible.builtin.set_fact:
+    thinlinc_version: "4.21.0"
+
+- name: Define ThinLinc installation variables
+  ansible.builtin.set_fact:
+    thinlinc_archive: "/var/tmp/tl-{{ thinlinc_version }}-server.zip"
+    thinlinc_extract_dir: "/var/tmp/tl-{{ thinlinc_version }}-server"
+
+- name: Download ThinLinc server bundle
+  ansible.builtin.get_url:
+    url: "https://www.cendio.com/downloads/server/tl-{{ thinlinc_version }}-server.zip"
+    dest: "{{ thinlinc_archive }}"
+    mode: "0644"
+
+- name: Extract ThinLinc server bundle
+  ansible.builtin.unarchive:
+    src: "{{ thinlinc_archive }}"
+    dest: /var/tmp
+    remote_src: true
+    creates: "{{ thinlinc_extract_dir }}/install-server"
+
+- name: Locate ThinLinc Debian packages
+  ansible.builtin.find:
+    paths: "{{ thinlinc_extract_dir }}/packages"
+    patterns: "*.deb"
+    file_type: file
+  register: thinlinc_deb_packages
+
+- name: Verify ThinLinc Debian package exists
+  ansible.builtin.assert:
+    that:
+      - thinlinc_deb_packages.matched | int > 0
+    fail_msg: "No ThinLinc Debian packages found in the server bundle."
+
+- name: Install ThinLinc Debian packages
+  ansible.builtin.apt:
+    deb: "{{ item.path }}"
+    state: present
+  loop: "{{ thinlinc_deb_packages.files }}"
+
+

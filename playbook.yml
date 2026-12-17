@@ -9,4 +9,6 @@
     - users
     - packages
     - services
+    - thinlinc
+    - access-configuration
     - deployment

@@ -1,0 +1,77 @@
+---
+# Remote access and administration configuration
+
+- name: Add xrdp to ssl-cert group
+  ansible.builtin.user:
+    name: xrdp
+    groups: ssl-cert
+    append: true
+
+- name: Configure XFCE as the default X session
+  ansible.builtin.copy:
+    dest: /etc/skel/.xsession
+    content: |
+      exec startxfce4
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Configure XFCE for existing developer accounts
+  ansible.builtin.copy:
+    dest: "/home/{{ item }}/.xsession"
+    content: |
+      exec startxfce4
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0644"
+  loop: "{{ developer_users | default([]) }}"
+
+# RDP
+- name: Enable xrdp
+  ansible.builtin.systemd_service:
+    name: xrdp
+    enabled: true
+    state: started
+
+- name: Enable xrdp session manager
+  ansible.builtin.systemd_service:
+    name: xrdp-sesman
+    enabled: true
+    state: started
+
+# Cockpit
+- name: Enable Cockpit socket
+  ansible.builtin.systemd_service:
+    name: cockpit.socket
+    enabled: true
+    state: started
+
+# Hardware sensor detection
+- name: Detect available hardware sensors
+  ansible.builtin.command:
+    cmd: sensors-detect --auto
+  changed_when: false
+
+- name: Configure TigerVNC user-to-display mappings
+  ansible.builtin.copy:
+    dest: /etc/tigervnc/vncserver.users
+    content: |
+      {% for user in developer_users %}
+      :{{ loop.index }}={{ user }}
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable TigerVNC sessions
+  ansible.builtin.systemd_service:
+    name: "tigervncserver@:{{ item }}.service"
+    enabled: true
+    state: started
+  loop: "{{ range(1, (developer_users | length) + 1) | list }}"
+  when: developer_users | length > 0
+
+# Refresh systemd after configuration
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
