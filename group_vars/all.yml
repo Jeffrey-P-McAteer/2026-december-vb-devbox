@@ -85,6 +85,7 @@ managed_packages:
   - thunar-volman
   - mousepad
   - lightdm
+  - firefox-esr
   # Remote desktop - RDP
   - xrdp
   - xorgxrdp

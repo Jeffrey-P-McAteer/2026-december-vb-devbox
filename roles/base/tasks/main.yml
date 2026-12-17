@@ -55,3 +55,36 @@
     update_cache: true
     cache_valid_time: 3600
 
+# Install Google Chrome
+
+- name: Check whether Google Chrome is installed
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - -f=${Status}
+      - google-chrome-stable
+  register: chrome_package_status
+  changed_when: false
+  failed_when: false
+
+- name: Download Google Chrome Stable
+  ansible.builtin.get_url:
+    url: https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    dest: /tmp/google-chrome-stable.deb
+    mode: '0644'
+  when: chrome_package_status.stdout != "install ok installed"
+
+- name: Install Google Chrome Stable
+  ansible.builtin.apt:
+    deb: /tmp/google-chrome-stable.deb
+    state: present
+  when: chrome_package_status.stdout != "install ok installed"
+
+- name: Remove downloaded Chrome package
+  ansible.builtin.file:
+    path: /tmp/google-chrome-stable.deb
+    state: absent
+  when: chrome_package_status.stdout != "install ok installed"
+
+

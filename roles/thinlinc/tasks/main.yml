@@ -165,3 +165,68 @@
     state: started
     timeout: 30
 
+# -------------------------------------------------------------------
+# Configure the address advertised to ThinLinc clients
+# -------------------------------------------------------------------
+
+- name: Define ThinLinc agent public hostname
+  ansible.builtin.set_fact:
+    thinlinc_agent_hostname: >-
+      {{ ansible_host | default(inventory_hostname) }}
+
+- name: Verify ThinLinc agent hostname is defined
+  ansible.builtin.assert:
+    that:
+      - thinlinc_agent_hostname is defined
+      - thinlinc_agent_hostname | trim | length > 0
+    fail_msg: "ThinLinc agent hostname cannot be empty."
+
+- name: Verify ThinLinc configuration utility exists
+  ansible.builtin.stat:
+    path: /opt/thinlinc/bin/tl-config
+  register: thinlinc_tl_config_binary
+
+- name: Require ThinLinc configuration utility
+  ansible.builtin.assert:
+    that:
+      - thinlinc_tl_config_binary.stat.exists
+      - thinlinc_tl_config_binary.stat.executable
+    fail_msg: "ThinLinc tl-config utility was not found."
+
+- name: Read current ThinLinc agent hostname
+  ansible.builtin.command:
+    argv:
+      - /opt/thinlinc/bin/tl-config
+      - /vsmagent/agent_hostname
+  register: thinlinc_current_agent_hostname
+  changed_when: false
+
+- name: Set ThinLinc agent hostname to Ansible deployment address
+  ansible.builtin.command:
+    argv:
+      - /opt/thinlinc/bin/tl-config
+      - "/vsmagent/agent_hostname={{ thinlinc_agent_hostname | trim }}"
+  when: >-
+    thinlinc_current_agent_hostname.stdout | trim
+    != thinlinc_agent_hostname | trim
+  register: thinlinc_agent_hostname_update
+  changed_when: true
+
+- name: Restart ThinLinc agent after hostname configuration changes
+  ansible.builtin.systemd_service:
+    name: vsmagent.service
+    state: restarted
+  when: thinlinc_agent_hostname_update is changed
+
+- name: Verify configured ThinLinc agent hostname
+  ansible.builtin.command:
+    argv:
+      - /opt/thinlinc/bin/tl-config
+      - /vsmagent/agent_hostname
+  register: thinlinc_verified_agent_hostname
+  changed_when: false
+  failed_when: >-
+    thinlinc_verified_agent_hostname.stdout | trim
+    != thinlinc_agent_hostname | trim
+
+

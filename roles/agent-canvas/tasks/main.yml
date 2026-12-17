@@ -1,0 +1,289 @@
+
+---
+# OpenHands Agent Canvas
+# Target: Debian 13 (Trixie)
+# Deployment: Official Docker image
+#
+# Server-side files created:
+#   /etc/agent-canvas/agent-canvas.env
+#   /etc/agent-canvas/compose.yaml
+#   /srv/agent-canvas/projects
+#
+# Persistent Docker volume:
+#   openhands-data
+
+# -------------------------------------------------------------------
+# Configuration
+# -------------------------------------------------------------------
+
+- name: Define Agent Canvas installation settings
+  ansible.builtin.set_fact:
+    agent_canvas_version: "1.54.0"
+    agent_canvas_image: "ghcr.io/openhands/agent-canvas:1.54.0"
+
+    agent_canvas_directory: "/etc/agent-canvas"
+    agent_canvas_workspace: "/srv/agent-canvas/projects"
+
+    agent_canvas_environment: "/etc/agent-canvas/agent-canvas.env"
+    agent_canvas_compose_file: "/etc/agent-canvas/compose.yaml"
+
+    agent_canvas_volume: "openhands-data"
+    agent_canvas_container: "agent-canvas"
+
+    agent_canvas_port: 8000
+
+    # Use the actual connection address supplied to Ansible.
+    agent_canvas_bind_address: >-
+      {{ ansible_host | default(inventory_hostname) }}
+
+- name: Verify supported operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == "Debian"
+      - ansible_facts.distribution_major_version == "13"
+    fail_msg: "Agent Canvas installation currently targets Debian 13 (Trixie)."
+
+# -------------------------------------------------------------------
+# Docker installation
+# -------------------------------------------------------------------
+
+- name: Install Docker Engine and supporting packages
+  ansible.builtin.apt:
+    name:
+      - docker.io
+      - docker-compose
+      - ca-certificates
+      - openssl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Enable and start Docker
+  ansible.builtin.systemd_service:
+    name: docker.service
+    enabled: true
+    state: started
+
+- name: Verify Docker Compose is available
+  ansible.builtin.command:
+    argv:
+      - docker-compose
+      - version
+  changed_when: false
+
+# -------------------------------------------------------------------
+# Filesystem preparation
+# -------------------------------------------------------------------
+
+- name: Create Agent Canvas configuration directory
+  ansible.builtin.file:
+    path: "{{ agent_canvas_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create Agent Canvas workspace directory
+  ansible.builtin.file:
+    path: "{{ agent_canvas_workspace }}"
+    state: directory
+    owner: "10001"
+    group: "10001"
+    mode: "0770"
+
+# -------------------------------------------------------------------
+# Persistent secrets
+# -------------------------------------------------------------------
+
+- name: Check for existing Agent Canvas environment file
+  ansible.builtin.stat:
+    path: "{{ agent_canvas_environment }}"
+  register: agent_canvas_environment_stat
+
+# Generate secrets on the Debian server only once.
+# The environment file is deliberately not overwritten on subsequent runs.
+
+- name: Generate persistent Agent Canvas environment and secrets
+  ansible.builtin.shell: |
+    set -eu
+    umask 077
+
+    {
+      printf 'LOCAL_BACKEND_API_KEY=%s\n' "$(openssl rand -hex 32)"
+      printf 'OH_SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
+      printf 'AUTOMATION_KV_SECRET=%s\n' "$(openssl rand -hex 32)"
+      printf 'AGENT_CANVAS_DISABLE_TELEMETRY=true\n'
+    } > "{{ agent_canvas_environment }}"
+
+    chmod 0600 "{{ agent_canvas_environment }}"
+    chown root:root "{{ agent_canvas_environment }}"
+  args:
+    executable: /bin/bash
+    creates: "{{ agent_canvas_environment }}"
+  when: not agent_canvas_environment_stat.stat.exists
+  no_log: true
+
+- name: Ensure Agent Canvas environment file is protected
+  ansible.builtin.file:
+    path: "{{ agent_canvas_environment }}"
+    state: file
+    owner: root
+    group: root
+    mode: "0600"
+
+# -------------------------------------------------------------------
+# Persistent Docker volume
+# -------------------------------------------------------------------
+
+- name: Check whether Agent Canvas persistent volume exists
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - inspect
+      - "{{ agent_canvas_volume }}"
+  register: agent_canvas_volume_check
+  changed_when: false
+  failed_when: false
+
+- name: Create Agent Canvas persistent volume
+  ansible.builtin.command:
+    argv:
+      - docker
+      - volume
+      - create
+      - "{{ agent_canvas_volume }}"
+  when: agent_canvas_volume_check.rc != 0
+  changed_when: true
+
+# -------------------------------------------------------------------
+# Docker Compose configuration
+# -------------------------------------------------------------------
+
+- name: Install Agent Canvas Compose configuration
+  ansible.builtin.copy:
+    dest: "{{ agent_canvas_compose_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      services:
+        agent-canvas:
+          image: {{ agent_canvas_image }}
+          container_name: {{ agent_canvas_container }}
+          restart: unless-stopped
+
+          env_file:
+            - {{ agent_canvas_environment }}
+
+          ports:
+            - "{{ agent_canvas_bind_address }}:{{ agent_canvas_port }}:8000"
+
+          volumes:
+            - {{ agent_canvas_volume }}:/home/openhands/.openhands
+            - {{ agent_canvas_workspace }}:/projects
+
+      volumes:
+        {{ agent_canvas_volume }}:
+          external: true
+  register: agent_canvas_compose_config
+
+- name: Validate Agent Canvas Compose configuration
+  ansible.builtin.command:
+    argv:
+      - docker-compose
+      - -p
+      - agent-canvas
+      - -f
+      - "{{ agent_canvas_compose_file }}"
+      - config
+      - --quiet
+  changed_when: false
+
+# -------------------------------------------------------------------
+# Pull and deploy
+# -------------------------------------------------------------------
+
+- name: Pull Agent Canvas container image
+  ansible.builtin.command:
+    argv:
+      - docker-compose
+      - -p
+      - agent-canvas
+      - -f
+      - "{{ agent_canvas_compose_file }}"
+      - pull
+  register: agent_canvas_pull
+  changed_when: >-
+    'Downloaded newer image' in agent_canvas_pull.stdout or
+    'Pull complete' in agent_canvas_pull.stdout
+
+- name: Start or update Agent Canvas
+  ansible.builtin.command:
+    argv:
+      - docker-compose
+      - -p
+      - agent-canvas
+      - -f
+      - "{{ agent_canvas_compose_file }}"
+      - up
+      - -d
+  register: agent_canvas_up
+  changed_when: >-
+    'Creating' in agent_canvas_up.stdout or
+    'Recreating' in agent_canvas_up.stdout or
+    'Starting' in agent_canvas_up.stdout or
+    'Pulling' in agent_canvas_up.stdout
+
+# -------------------------------------------------------------------
+# Startup verification
+# -------------------------------------------------------------------
+
+- name: Wait for Agent Canvas startup confirmation
+  ansible.builtin.command:
+    argv:
+      - docker
+      - logs
+      - --tail
+      - "200"
+      - "{{ agent_canvas_container }}"
+  register: agent_canvas_startup_logs
+  changed_when: false
+  failed_when: false
+  retries: 36
+  delay: 5
+  until: "'All services started' in agent_canvas_startup_logs.stdout"
+
+- name: Verify Agent Canvas container is running
+  ansible.builtin.command:
+    argv:
+      - docker
+      - ps
+      - --filter
+      - "name=^/{{ agent_canvas_container }}$"
+      - --format
+      - "{{ '{{' }}.Names{{ '}}' }}"
+  register: agent_canvas_running_container
+  changed_when: false
+  failed_when: agent_canvas_container not in agent_canvas_running_container.stdout_lines
+
+# -------------------------------------------------------------------
+# Deployment information
+# -------------------------------------------------------------------
+
+- name: Display Agent Canvas deployment information
+  ansible.builtin.debug:
+    msg:
+      - "Agent Canvas successfully started."
+      - "URL: http://{{ agent_canvas_bind_address }}:{{ agent_canvas_port }}/canvas"
+      - "Container: {{ agent_canvas_container }}"
+      - "Image: {{ agent_canvas_image }}"
+      - "Workspace: {{ agent_canvas_workspace }}"
+      - "Persistent volume: {{ agent_canvas_volume }}"
+      - "Compose file: {{ agent_canvas_compose_file }}"
+      - "Environment file: {{ agent_canvas_environment }}"
+      - "Backend API key: retrieve from the environment file."
+      - "LLM provider credentials must be configured separately in Agent Canvas."
