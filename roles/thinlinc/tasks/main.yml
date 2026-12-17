@@ -8,6 +8,58 @@
     thinlinc_archive: "/var/tmp/tl-{{ thinlinc_version }}-server.zip"
     thinlinc_extract_dir: "/var/tmp/tl-{{ thinlinc_version }}-server"
 
+- name: Define ThinLinc installation ansers file contents
+  ansible.builtin.set_fact:
+    thinlinc_answers: |
+      # Accept the end user license agreement
+      accept-eula=yes
+      # Configure as master or agent
+      server-type=master
+      # How should old Hiveconf files be handled?
+      migrate-conf=ignore
+      # Install required libraries and binaries?
+      install-required-libs=yes
+      # Install NFS client packages?
+      install-nfs=yes
+      # Install OpenSSH server?
+      install-sshd=no
+      # Install GTK+ and PyGObject packages?
+      install-gtk=yes
+      # Install python-ldap packages?
+      install-python-ldap=no
+      # Domain name or IP of the ThinLinc master machine
+      master-hostname=={{ ansible_host | default(inventory_hostname) }}
+      # How to determine externally reachable hostname (ip|hostname|manual)
+      agent-hostname-choice=ip
+      # Externally reachable hostname (only used if manual)
+      #manual-agent-hostname=<hostname>
+      # Send administrative messages to:
+      email-address=root@localhost
+      # Password for tlwebadm (generate with "/opt/thinlinc/sbin/tl-gen-auth"):
+      # Password hash was generated from random gobbldygook, we are not using this (but still want headless install)
+      tlwebadm-password=$6$fe0b6e350b4481c2$m07bnVhMLO7/B5mbfc49je7sq8jx2O3vUNBPFbLXQDhupLSZUlyYXXvY62P0N5gy.J8Ssyh9s9lNCPCOCcGkc1
+      # Set up the thinlocal printing queue?
+      setup-thinlocal=no
+      # Set up the nearest printing queue?
+      setup-nearest=no
+      # Configure the local firewall for OpenSSH service?
+      setup-firewall-ssh=no
+      # Configure the local firewall for ThinLinc Web Access service?
+      setup-firewall-tlwebaccess=no
+      # Configure the local firewall for ThinLinc Web Administration service?
+      setup-firewall-tlwebadm=no
+      # Configure the local firewall for ThinLinc master service?
+      setup-firewall-tlmaster=no
+      # Configure the local firewall for ThinLinc agent service?
+      setup-firewall-tlagent=no
+      # Set up SELinux policy module?
+      setup-selinux=no
+      # Set up AppArmor configuration?
+      setup-apparmor=no
+      # What should tl-setup do when it encounters a question without a matching answer in the answer file?
+      missing-answer=abort
+
+
 - name: Download ThinLinc server bundle
   ansible.builtin.get_url:
     url: "https://www.cendio.com/downloads/server/tl-{{ thinlinc_version }}-server.zip"
@@ -40,4 +92,76 @@
     state: present
   loop: "{{ thinlinc_deb_packages.files }}"
 
+
+- name: Verify ThinLinc setup executable exists
+  ansible.builtin.stat:
+    path: /opt/thinlinc/sbin/tl-setup
+  register: thinlinc_setup_binary
+
+- name: Require ThinLinc to be installed
+  ansible.builtin.assert:
+    that:
+      - thinlinc_setup_binary.stat.exists
+      - thinlinc_setup_binary.stat.executable
+    fail_msg: "ThinLinc is not installed correctly."
+
+- name: Install ThinLinc answers file
+  ansible.builtin.copy:
+    dest: /etc/thinlinc-answers.hconf
+    content: "{{ thinlinc_answers }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Create Ansible setup marker directory
+  ansible.builtin.file:
+    path: /var/lib/thinlinc-ansible
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Run unattended ThinLinc setup
+  ansible.builtin.command:
+    argv:
+      - /opt/thinlinc/sbin/tl-setup
+      - -a
+      - /etc/thinlinc-answers.hconf
+    creates: /var/lib/thinlinc-ansible/setup-complete
+  register: thinlinc_setup_result
+
+- name: Record successful ThinLinc setup
+  ansible.builtin.file:
+    path: /var/lib/thinlinc-ansible/setup-complete
+    state: touch
+    owner: root
+    group: root
+    mode: '0600'
+  when: thinlinc_setup_result.changed
+
+- name: Enable and start ThinLinc services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - vsmserver.service
+    - vsmagent.service
+    - tlwebaccess.service
+    - tlwebadm.service
+
+- name: Enable and start ThinLinc browser access
+  ansible.builtin.systemd_service:
+    name: tlwebaccess.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Verify ThinLinc browser access is listening
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 300
+    state: started
+    timeout: 30
 
