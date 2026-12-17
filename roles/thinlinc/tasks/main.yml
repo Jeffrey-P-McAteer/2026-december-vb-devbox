@@ -28,7 +28,7 @@
       # Install python-ldap packages?
       install-python-ldap=no
       # Domain name or IP of the ThinLinc master machine
-      master-hostname=={{ ansible_host | default(inventory_hostname) }}
+      master-hostname={{ ansible_host | default(inventory_hostname) }}
       # How to determine externally reachable hostname (ip|hostname|manual)
       agent-hostname-choice=ip
       # Externally reachable hostname (only used if manual)
