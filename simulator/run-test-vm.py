@@ -41,7 +41,7 @@ NETBOOT_URL = (
 )
 
 DISK_SIZE = "128G"
-MEMORY_MB = 4096
+MEMORY_MB = 18432
 CPUS = 4
 
 # Dedicated host-to-guest bridge.
