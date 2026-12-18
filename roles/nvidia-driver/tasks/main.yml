@@ -54,12 +54,15 @@
   changed_when: false
   failed_when: false
 
-- name: Reboot to unload Nouveau
-  ansible.builtin.reboot:
-    reboot_timeout: 900
-    connect_timeout: 10
-    post_reboot_delay: 5
-  when: nouveau_blacklist.changed or nouveau_loaded.rc == 0
+- name: Require manual power-cycle to unload Nouveau
+  ansible.builtin.assert:
+    that:
+      - not (nouveau_blacklist.changed or nouveau_loaded.rc == 0)
+    fail_msg: >-
+      NVIDIA driver installation cannot safely continue because Nouveau
+      may still be loaded or its blacklist configuration has changed.
+      Please power-cycle this machine and rerun the Ansible playbook.
+    success_msg: "Nouveau is not loaded and its blacklist configuration is current."
 
 - name: Check Secure Boot status
   ansible.builtin.command:
