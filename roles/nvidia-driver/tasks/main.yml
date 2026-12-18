@@ -109,14 +109,14 @@
     argv:
       - sh
       - "{{ nvidia_driver_file }}"
-      - --silent
-      - --dkms
-      - --kernel-module-type=proprietary
-      - --no-opengl-files
-  when: >-
-    installed_driver.rc != 0 or
-    nvidia_driver_version not in installed_driver.stdout
+      - "--silent"
+      - "--ui=none"
+      - "--dkms"
+      - "--kernel-module-type=proprietary"
+      - "--no-opengl-files"
+      - "--no-x-check"
   register: nvidia_install
+
 
 - name: Reboot after driver installation
   ansible.builtin.reboot:
