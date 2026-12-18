@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import argparse
 import getpass
+import json
+import os
 import http.server
 import pathlib
 import re
@@ -47,6 +50,7 @@ CPUS = 4
 # Dedicated host-to-guest bridge.
 BRIDGE = "br-dtrixie"
 TAP = "tap-dtrixie"
+MACVTAP = "mv-dtrixie"
 
 HOST_IP = "192.168.250.1"
 GUEST_IP = "192.168.250.2"
@@ -454,6 +458,71 @@ def create_network(created: dict[str, bool]) -> None:
     log(f"TAP {TAP}: attached to bridge")
 
 
+def default_uplink() -> str:
+    """Return the interface carrying the host's preferred default route."""
+    routes = json.loads(
+        subprocess.check_output(
+            ["ip", "-j", "route", "show", "default"],
+            text=True,
+        )
+    )
+    candidates = [route for route in routes if route.get("dev")]
+    if not candidates:
+        die("Could not determine the host's default-route uplink.")
+
+    candidates.sort(key=lambda route: route.get("metric", 0))
+    uplink = candidates[0]["dev"]
+
+    if uplink in {"lo", BRIDGE, TAP, MACVTAP}:
+        die(f"Refusing to use unsuitable uplink interface: {uplink}")
+
+    return uplink
+
+
+def create_macvtap(created: dict[str, bool]) -> int:
+    """Create a macvtap endpoint on the host's physical LAN uplink."""
+    uplink = default_uplink()
+
+    if interface_exists(MACVTAP):
+        die(f"Refusing to overwrite existing interface: {MACVTAP}")
+
+    log(f"Attaching VM directly to LAN through {uplink}.")
+
+    sudo_ip(
+        "link", "add",
+        "link", uplink,
+        "name", MACVTAP,
+        "type", "macvtap",
+        "mode", "bridge",
+    )
+    created["macvtap"] = True
+    sudo_ip("link", "set", "dev", MACVTAP, "address", USER_MAC)
+    sudo_ip("link", "set", "dev", MACVTAP, "up")
+
+    link_info = json.loads(
+        subprocess.check_output(
+            ["ip", "-j", "link", "show", "dev", MACVTAP],
+            text=True,
+        )
+    )
+    ifindex = link_info[0]["ifindex"]
+    tap_device = pathlib.Path(f"/dev/tap{ifindex}")
+
+    if not tap_device.exists():
+        die(f"macvtap device node was not created: {tap_device}")
+
+    # macvtap device nodes are normally root-owned. Give this temporary
+    # endpoint to the invoking user so QEMU can open and inherit its FD.
+    run(
+        "sudo", "chown",
+        f"{os.getuid()}:{os.getgid()}",
+        str(tap_device),
+    )
+
+    log(f"Using {tap_device} (ifindex {ifindex}) for QEMU.")
+    return os.open(tap_device, os.O_RDWR)
+
+
 def destroy_network(created: dict[str, bool]) -> None:
     log("Destroying temporary network.")
 
@@ -465,6 +534,10 @@ def destroy_network(created: dict[str, bool]) -> None:
         sudo_ip("link", "delete", BRIDGE, check=False)
         created["bridge"] = False
 
+    if created["macvtap"]:
+        sudo_ip("link", "delete", MACVTAP, check=False)
+        created["macvtap"] = False
+
     log("Network cleanup complete.")
 
 
@@ -472,63 +545,103 @@ def destroy_network(created: dict[str, bool]) -> None:
 # Normal VM execution
 # ============================================================================
 
-def run_vm() -> None:
+def run_vm(use_lan: bool = False) -> None:
 
     created = {
         "bridge": False,
         "tap": False,
+        "macvtap": False,
     }
+    tap_fd: int | None = None
 
     try:
-        create_network(created)
+        if use_lan:
+            tap_fd = create_macvtap(created)
+            args = qemu_common_args() + [
+                # A direct Layer-2 connection to the physical LAN.
+                "-netdev", f"tap,id=net0,fd={tap_fd}",
+                "-device", f"e1000,netdev=net0,mac={USER_MAC}",
+                "-boot", "order=c",
+            ]
 
-        args = qemu_common_args() + [
-            # Outbound Internet via QEMU NAT.
-            "-netdev",
-            (
-                f"user,id=net0,"
-                f"hostfwd=tcp:127.0.0.1:{SSH_FORWARD_PORT}-:22"
-            ),
-            "-device",
-            f"e1000,netdev=net0,mac={USER_MAC}",
+            log("")
+            log(f"Starting {VM_NAME} in direct-LAN mode.")
+            log("The guest will request its own address from LAN DHCP.")
+            log("Find its address in your DHCP server/router lease list.")
+            log(f"SSH: ssh {USERNAME}@<guest-dhcp-address>")
+        else:
+            create_network(created)
 
-            # Host-accessible TAP network.
-            "-netdev",
-            f"tap,id=net1,ifname={TAP},script=no,downscript=no",
-            "-device",
-            f"e1000,netdev=net1,mac={TAP_MAC}",
+            args = qemu_common_args() + [
+                # Outbound Internet via QEMU NAT.
+                "-netdev",
+                (
+                    f"user,id=net0,"
+                    f"hostfwd=tcp:127.0.0.1:{SSH_FORWARD_PORT}-:22"
+                ),
+                "-device",
+                f"e1000,netdev=net0,mac={USER_MAC}",
 
-            "-boot", "order=c",
-        ]
+                # Host-accessible TAP network.
+                "-netdev",
+                f"tap,id=net1,ifname={TAP},script=no,downscript=no",
+                "-device",
+                f"e1000,netdev=net1,mac={TAP_MAC}",
 
-        log("")
-        log(f"Starting {VM_NAME}")
-        log(f"Guest address: {GUEST_IP}")
-        log(f"Host address:  {HOST_IP}")
-        log("")
-        log(f"SSH: ssh {USERNAME}@{GUEST_IP}")
-        log(
-            f"SSH fallback: ssh -p {SSH_FORWARD_PORT} "
-            f"{USERNAME}@127.0.0.1"
-        )
+                "-boot", "order=c",
+            ]
+
+            log("")
+            log(f"Starting {VM_NAME}")
+            log(f"Guest address: {GUEST_IP}")
+            log(f"Host address:  {HOST_IP}")
+            log("")
+            log(f"SSH: ssh {USERNAME}@{GUEST_IP}")
+            log(
+                f"SSH fallback: ssh -p {SSH_FORWARD_PORT} "
+                f"{USERNAME}@127.0.0.1"
+            )
+
         log("")
         log("Press Ctrl+A, X to exit QEMU.")
         log("")
 
-        result = run(QEMU, *args, check=False)
+        if tap_fd is None:
+            result = run(QEMU, *args, check=False)
+        else:
+            result = run(
+                QEMU,
+                *args,
+                check=False,
+                pass_fds=(tap_fd,),
+            )
 
         if result.returncode != 0:
             die(f"QEMU exited with status {result.returncode}")
 
     finally:
+        if tap_fd is not None:
+            os.close(tap_fd)
         destroy_network(created)
 
 
-# ============================================================================
 # Main
 # ============================================================================
 
 def main() -> None:
+
+    parser = argparse.ArgumentParser(
+        description="Create and run the Debian Trixie development VM."
+    )
+    parser.add_argument(
+        "--use-lan",
+        action="store_true",
+        help=(
+            "Connect the VM directly to the host's wired LAN uplink using "
+            "macvtap; the guest obtains its own DHCP address."
+        ),
+    )
+    options = parser.parse_args()
 
     require_binary(QEMU, "qemu-system-x86_64")
     require_binary(QEMU_IMG, "qemu-img")
@@ -557,7 +670,7 @@ def main() -> None:
 
     log("Debian installation is already complete.")
 
-    run_vm()
+    run_vm(use_lan=options.use_lan)
 
 
 if __name__ == "__main__":
