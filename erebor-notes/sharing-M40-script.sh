@@ -31,5 +31,10 @@ EOF
 
 sudo update-initramfs -u -k all
 
+sudo qm list
+# Observe 103 is our target VM
+sudo qm config 103
+# Forward the M40
+sudo qm set 103 -hostpci0 0000:02:00.0,pcie=1
 
 
