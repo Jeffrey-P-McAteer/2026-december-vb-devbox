@@ -242,3 +242,57 @@
       - "Automatic startup: enabled"
       - "Models downloaded: none"
 
+######################################
+
+
+---
+- name: Initialize Ollie installation variables
+  ansible.builtin.set_fact:
+    ollie_version: "0.2.16"
+    ollie_architecture: "amd64"
+    ollie_package_url: "https://github.com/MedGm/Ollie/releases/download/v0.2.16/Ollie_0.2.16_amd64.deb"
+    ollie_package_path: "/var/tmp/ollie_0.2.16_amd64.deb"
+
+- name: Validate Debian architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_architecture == "x86_64"
+    fail_msg: "Ollie installation currently targets Debian AMD64."
+
+- name: Install required package management dependencies
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Download Ollie Debian package
+  ansible.builtin.get_url:
+    url: "{{ ollie_package_url }}"
+    dest: "{{ ollie_package_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 300
+
+- name: Install Ollie
+  ansible.builtin.apt:
+    deb: "{{ ollie_package_path }}"
+    state: present
+
+- name: Verify Ollie installation
+  ansible.builtin.command:
+    cmd: ollie --version
+  register: ollie_version_check
+  changed_when: false
+
+- name: Display Ollie installation result
+  ansible.builtin.debug:
+    msg:
+      - "Ollie version: {{ ollie_version }}"
+      - "Installation: successful"
+      - "Executable: ollie"
+      - "Version output: {{ ollie_version_check.stdout }}"
+
