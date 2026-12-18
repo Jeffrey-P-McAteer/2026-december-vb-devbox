@@ -1,0 +1,185 @@
+
+---
+- name: Install NVIDIA Tesla M40 driver for Ollama
+  hosts: ollama
+  become: true
+  gather_facts: true
+
+  vars:
+    nvidia_driver_version: "580.196.11"
+
+    nvidia_driver_url: >-
+      https://download.nvidia.com/XFree86/Linux-x86_64/580.196.11/NVIDIA-Linux-x86_64-580.196.11.run
+
+    nvidia_driver_sha256: >-
+      ffc99e852d31cc0d01d246a35374c8ff18035b4adb328ead4cd06ef878dac57e
+
+    nvidia_driver_file: >-
+      /var/tmp/NVIDIA-Linux-x86_64-580.196.11.run
+
+    nvidia_kernel_headers_package: "linux-headers-{{ ansible_kernel }}"
+
+  tasks:
+
+    - name: Validate operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == "Debian"
+          - ansible_distribution_major_version in ["12", "13"]
+          - ansible_architecture == "x86_64"
+        fail_msg: "This playbook requires Debian 12/13 x86_64."
+
+    - name: Install build dependencies
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+        state: present
+        install_recommends: false
+        name:
+          - build-essential
+          - dkms
+          - binutils
+          - make
+          - gcc
+          - pciutils
+          - mokutil
+          - "{{ nvidia_kernel_headers_package }}"
+
+    # We need Nouveau out of the way before NVIDIA's installer runs.
+
+    - name: Blacklist Nouveau
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/blacklist-nouveau.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          blacklist nouveau
+          options nouveau modeset=0
+      register: nouveau_blacklist
+
+    - name: Regenerate initramfs
+      ansible.builtin.command:
+        cmd: update-initramfs -u -k all
+      when: nouveau_blacklist.changed
+
+    - name: Check whether Nouveau is currently loaded
+      ansible.builtin.command:
+        cmd: grep -q '^nouveau ' /proc/modules
+      register: nouveau_loaded
+      changed_when: false
+      failed_when: false
+
+    - name: Reboot to unload Nouveau
+      ansible.builtin.reboot:
+        reboot_timeout: 900
+        connect_timeout: 10
+        post_reboot_delay: 5
+      when: nouveau_blacklist.changed or nouveau_loaded.rc == 0
+
+    # The proprietary module needs to be signed if Secure Boot
+    # enforces module signatures. We deliberately fail rather than
+    # leave an apparently successful but unusable installation.
+
+    - name: Check Secure Boot status
+      ansible.builtin.command:
+        cmd: mokutil --sb-state
+      register: secure_boot
+      changed_when: false
+      failed_when: false
+
+    - name: Require Secure Boot to be disabled
+      ansible.builtin.assert:
+        that:
+          - "'SecureBoot enabled' not in secure_boot.stdout"
+        fail_msg: >-
+          Secure Boot is enabled. The NVIDIA proprietary DKMS module
+          requires a trusted signing key. Disable Secure Boot or
+          provision an already-enrolled module signing key.
+
+    # Download and verify NVIDIA's official installer.
+
+    - name: Download NVIDIA driver
+      ansible.builtin.get_url:
+        url: "{{ nvidia_driver_url }}"
+        dest: "{{ nvidia_driver_file }}"
+        checksum: "sha256:{{ nvidia_driver_sha256 }}"
+        owner: root
+        group: root
+        mode: "0700"
+        timeout: 600
+
+    - name: Check installer archive integrity
+      ansible.builtin.command:
+        cmd: "sh {{ nvidia_driver_file }} --check"
+      changed_when: false
+
+    # Determine whether the requested driver is already installed.
+
+    - name: Check installed NVIDIA driver
+      ansible.builtin.command:
+        cmd: nvidia-smi --query-gpu=driver_version --format=csv,noheader
+      register: installed_driver
+      changed_when: false
+      failed_when: false
+
+    - name: Install NVIDIA proprietary driver
+      ansible.builtin.command:
+        argv:
+          - sh
+          - "{{ nvidia_driver_file }}"
+          - "--silent"
+          - "--dkms"
+          - "--kernel-module-type=proprietary"
+          - "--no-opengl-files"
+      when: >-
+        installed_driver.rc != 0 or
+        (nvidia_driver_version not in installed_driver.stdout)
+
+      register: nvidia_install
+
+    - name: Reboot to load NVIDIA driver
+      ansible.builtin.reboot:
+        reboot_timeout: 900
+        connect_timeout: 10
+        post_reboot_delay: 10
+      when: nvidia_install.changed | default(false)
+
+    # Verify actual hardware and driver operation.
+
+    - name: Verify NVIDIA driver
+      ansible.builtin.command:
+        cmd: nvidia-smi
+      register: nvidia_smi
+      changed_when: false
+
+    - name: Verify Tesla M40 is detected
+      ansible.builtin.assert:
+        that:
+          - "'Tesla M40' in nvidia_smi.stdout"
+          - "nvidia_driver_version in nvidia_smi.stdout"
+        fail_msg: >-
+          NVIDIA driver installed but the expected Tesla M40
+          was not detected. Check PCI passthrough and kernel logs.
+
+    - name: Verify proprietary kernel module
+      ansible.builtin.command:
+        cmd: modinfo -F license nvidia
+      register: nvidia_module_license
+      changed_when: false
+
+    - name: Ensure proprietary kernel module is installed
+      ansible.builtin.assert:
+        that:
+          - nvidia_module_license.stdout == "NVIDIA"
+        fail_msg: "The expected proprietary NVIDIA module is not installed."
+
+    - name: Display installation results
+      ansible.builtin.debug:
+        msg:
+          - "NVIDIA driver: {{ nvidia_driver_version }}"
+          - "GPU: Tesla M40"
+          - "Kernel module: proprietary"
+          - "DKMS: installed"
+          - "GPU verification: successful"
+

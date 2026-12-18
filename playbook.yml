@@ -12,6 +12,7 @@
     - thinlinc
     - access-configuration
     - agent-canvas
+    - nvidia-driver
     - ollama
     - deployment
 
