@@ -1,0 +1,244 @@
+
+---
+# roles/ollama/tasks/main.yml
+
+# ------------------------------------------------------------
+# Configuration
+# ------------------------------------------------------------
+
+- name: Validate operating system and architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Debian"
+      - ansible_architecture in ["x86_64", "aarch64"]
+    fail_msg: "Ollama requires Debian on x86_64 or aarch64."
+
+# ------------------------------------------------------------
+# NVIDIA GPU validation
+# ------------------------------------------------------------
+
+- name: Check NVIDIA driver availability
+  ansible.builtin.command:
+    argv:
+      - nvidia-smi
+  register: ollama_nvidia_check
+  changed_when: false
+  failed_when: false
+
+- name: Require working NVIDIA driver
+  ansible.builtin.assert:
+    that:
+      - ollama_nvidia_check.rc == 0
+    fail_msg: >-
+      NVIDIA driver is unavailable. Install a compatible NVIDIA driver
+      before deploying Ollama.
+
+- name: Identify installed NVIDIA GPUs
+  ansible.builtin.command:
+    argv:
+      - nvidia-smi
+      - --query-gpu=index,name,memory.total,driver_version,uuid
+      - --format=csv,noheader,nounits
+  register: ollama_gpu_inventory
+  changed_when: false
+
+- name: Find Tesla M40 GPU
+  ansible.builtin.set_fact:
+    ollama_m40_gpu_lines: >-
+      {{ ollama_gpu_inventory.stdout_lines
+         | select('search', 'Tesla M40')
+         | list }}
+
+- name: Require Tesla M40
+  ansible.builtin.assert:
+    that:
+      - ollama_m40_gpu_lines | length > 0
+    fail_msg: >-
+      No Tesla M40 was detected by NVIDIA SMI.
+      Detected GPUs: {{ ollama_gpu_inventory.stdout_lines }}
+
+- name: Parse Tesla M40 information
+  ansible.builtin.set_fact:
+    ollama_m40_gpu_fields: >-
+      {{ ollama_m40_gpu_lines[0].split(',') | map('trim') | list }}
+
+- name: Validate Tesla M40 VRAM and driver version
+  ansible.builtin.assert:
+    that:
+      - (ollama_m40_gpu_fields[2] | int) >= 23000
+      - ollama_m40_gpu_fields[3] is version('570', '>=')
+      - ollama_m40_gpu_fields[4] is match('GPU-')
+    fail_msg: >-
+      Tesla M40 validation failed.
+      GPU: {{ ollama_m40_gpu_fields[1] }}
+      VRAM: {{ ollama_m40_gpu_fields[2] }} MiB
+      Driver: {{ ollama_m40_gpu_fields[3] }}
+      UUID: {{ ollama_m40_gpu_fields[4] }}
+
+# ------------------------------------------------------------
+# Install prerequisites
+# ------------------------------------------------------------
+
+- name: Install Ollama prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - zstd
+    state: present
+    update_cache: true
+
+# ------------------------------------------------------------
+# Install Ollama
+# ------------------------------------------------------------
+
+- name: Check whether Ollama is installed
+  ansible.builtin.command:
+    argv:
+      - /bin/sh
+      - -c
+      - command -v ollama
+  register: ollama_binary_check
+  changed_when: false
+  failed_when: false
+
+- name: Download official Ollama installer
+  ansible.builtin.get_url:
+    url: https://ollama.com/install.sh
+    dest: /tmp/ollama-install.sh
+    mode: '0755'
+  when: ollama_binary_check.rc != 0
+
+- name: Install Ollama
+  ansible.builtin.command:
+    argv:
+      - /bin/sh
+      - /tmp/ollama-install.sh
+  when: ollama_binary_check.rc != 0
+
+- name: Remove Ollama installer
+  ansible.builtin.file:
+    path: /tmp/ollama-install.sh
+    state: absent
+
+- name: Locate Ollama executable
+  ansible.builtin.command:
+    argv:
+      - /bin/sh
+      - -c
+      - command -v ollama
+  register: ollama_binary
+  changed_when: false
+
+- name: Verify Ollama executable
+  ansible.builtin.assert:
+    that:
+      - ollama_binary.rc == 0
+      - ollama_binary.stdout | trim | length > 0
+
+# ------------------------------------------------------------
+# Dedicated system service account
+# ------------------------------------------------------------
+
+- name: Verify Ollama service account exists
+  ansible.builtin.getent:
+    database: passwd
+    key: ollama
+
+- name: Add Ollama service account to NVIDIA device group
+  ansible.builtin.user:
+    name: ollama
+    groups:
+      - video
+    append: true
+
+# ------------------------------------------------------------
+# Configure system-wide Ollama service
+# ------------------------------------------------------------
+
+- name: Verify Ollama systemd service exists
+  ansible.builtin.stat:
+    path: /etc/systemd/system/ollama.service
+  register: ollama_service_file
+
+- name: Require Ollama systemd service
+  ansible.builtin.assert:
+    that:
+      - ollama_service_file.stat.exists
+    fail_msg: >-
+      The official installer did not create ollama.service.
+      Check the installer output before proceeding.
+
+- name: Create Ollama systemd override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/ollama.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure Ollama shared API and Tesla M40
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ollama.service.d/override.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Service]
+      Environment="OLLAMA_HOST=0.0.0.0:11434"
+      Environment="CUDA_VISIBLE_DEVICES={{ ollama_m40_gpu_fields[4] | trim }}"
+      SupplementaryGroups=video
+  register: ollama_service_override
+
+- name: Reload systemd and restart Ollama after configuration changes
+  ansible.builtin.systemd_service:
+    name: ollama.service
+    daemon_reload: true
+    state: restarted
+  when: ollama_service_override.changed
+
+- name: Enable and start system-wide Ollama service
+  ansible.builtin.systemd_service:
+    name: ollama.service
+    enabled: true
+    state: started
+
+# ------------------------------------------------------------
+# Verify installation and API
+# ------------------------------------------------------------
+
+- name: Verify Ollama version
+  ansible.builtin.command:
+    argv:
+      - "{{ ollama_binary.stdout | trim }}"
+      - --version
+  register: ollama_version
+  changed_when: false
+
+- name: Wait for Ollama API
+  ansible.builtin.uri:
+    url: http://127.0.0.1:11434/api/version
+    method: GET
+    status_code: 200
+    return_content: true
+  register: ollama_api_check
+  retries: 15
+  delay: 2
+  until: ollama_api_check.status == 200
+
+- name: Display Ollama deployment information
+  ansible.builtin.debug:
+    msg:
+      - "Ollama: {{ ollama_version.stdout }}"
+      - "Service: ollama.service"
+      - "Service account: ollama"
+      - "GPU: {{ ollama_m40_gpu_fields[1] }}"
+      - "VRAM: {{ ollama_m40_gpu_fields[2] }} MiB"
+      - "NVIDIA driver: {{ ollama_m40_gpu_fields[3] }}"
+      - "GPU UUID: {{ ollama_m40_gpu_fields[4] }}"
+      - "CUDA_VISIBLE_DEVICES: restricted to Tesla M40"
+      - "API: http://0.0.0.0:11434"
+      - "Model storage: Ollama default shared storage"
+      - "Automatic startup: enabled"
+      - "Models downloaded: none"
+
