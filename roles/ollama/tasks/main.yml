@@ -245,7 +245,6 @@
 ######################################
 
 
----
 - name: Initialize Ollie installation variables
   ansible.builtin.set_fact:
     ollie_version: "0.2.16"
