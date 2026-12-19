@@ -285,6 +285,7 @@
   ansible.builtin.assert:
     that:
       - "'Tesla M40' in nvidia_smi.stdout"
+#      - "nvidia_driver_version in nvidia_smi.stdout"
     fail_msg: >-
       NVIDIA driver verification failed.
       Expected Tesla M40 with driver {{ nvidia_driver_version }}.
