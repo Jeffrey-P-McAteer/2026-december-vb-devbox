@@ -117,13 +117,12 @@
       - "--no-x-check"
   register: nvidia_install
 
-
-- name: Reboot after driver installation
-  ansible.builtin.reboot:
-    reboot_timeout: 900
-    connect_timeout: 10
-    post_reboot_delay: 10
-  when: nvidia_install.changed | default(false)
+# - name: Reboot after driver installation
+#   ansible.builtin.reboot:
+#     reboot_timeout: 900
+#     connect_timeout: 10
+#     post_reboot_delay: 10
+#   when: nvidia_install.changed | default(false)
 
 - name: Verify NVIDIA driver
   ansible.builtin.command:
