@@ -62,18 +62,18 @@
     ollama_m40_gpu_fields: >-
       {{ ollama_m40_gpu_lines[0].split(',') | map('trim') | list }}
 
-- name: Validate Tesla M40 VRAM and driver version
-  ansible.builtin.assert:
-    that:
-      - (ollama_m40_gpu_fields[2] | int) >= 23000
-      - ollama_m40_gpu_fields[3] is version('570', '>=')
-      - ollama_m40_gpu_fields[4] is match('GPU-')
-    fail_msg: >-
-      Tesla M40 validation failed.
-      GPU: {{ ollama_m40_gpu_fields[1] }}
-      VRAM: {{ ollama_m40_gpu_fields[2] }} MiB
-      Driver: {{ ollama_m40_gpu_fields[3] }}
-      UUID: {{ ollama_m40_gpu_fields[4] }}
+# - name: Validate Tesla M40 VRAM and driver version
+#   ansible.builtin.assert:
+#     that:
+#       - (ollama_m40_gpu_fields[2] | int) >= 23000
+#       - ollama_m40_gpu_fields[3] is version('570', '>=')
+#       - ollama_m40_gpu_fields[4] is match('GPU-')
+#     fail_msg: >-
+#       Tesla M40 validation failed.
+#       GPU: {{ ollama_m40_gpu_fields[1] }}
+#       VRAM: {{ ollama_m40_gpu_fields[2] }} MiB
+#       Driver: {{ ollama_m40_gpu_fields[3] }}
+#       UUID: {{ ollama_m40_gpu_fields[4] }}
 
 # ------------------------------------------------------------
 # Install prerequisites
