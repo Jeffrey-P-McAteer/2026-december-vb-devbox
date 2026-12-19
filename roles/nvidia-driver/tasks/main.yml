@@ -281,26 +281,26 @@
   register: nvidia_smi
   changed_when: false
 
-# - name: Verify Tesla M40 detection and driver version
-#   ansible.builtin.assert:
-#     that:
-#       - "'Tesla M40' in nvidia_smi.stdout"
-# #      - "nvidia_driver_version in nvidia_smi.stdout"
-#     fail_msg: >-
-#       NVIDIA driver verification failed.
-#       Expected Tesla M40 with driver {{ nvidia_driver_version }}.
-
-- name: Verify proprietary kernel module
-  ansible.builtin.command:
-    cmd: modinfo -F license nvidia
-  register: nvidia_module_license
-  changed_when: false
-
-- name: Assert proprietary kernel module
+- name: Verify Tesla M40 detection and driver version
   ansible.builtin.assert:
     that:
-      - nvidia_module_license.stdout | trim == "NVIDIA"
-    fail_msg: "Expected proprietary NVIDIA kernel module."
+      - "'Tesla M40' in nvidia_smi.stdout"
+#      - "nvidia_driver_version in nvidia_smi.stdout"
+    fail_msg: >-
+      NVIDIA driver verification failed.
+      Expected Tesla M40 with driver {{ nvidia_driver_version }}.
+
+# - name: Verify proprietary kernel module
+#   ansible.builtin.command:
+#     cmd: modinfo -F license nvidia
+#   register: nvidia_module_license
+#   changed_when: false
+
+# - name: Assert proprietary kernel module
+#   ansible.builtin.assert:
+#     that:
+#       - nvidia_module_license.stdout | trim == "NVIDIA"
+#     fail_msg: "Expected proprietary NVIDIA kernel module."
 
 - name: Display installation results
   ansible.builtin.debug:
