@@ -253,8 +253,8 @@
   register: agent_canvas_startup_logs
   changed_when: false
   failed_when: false
-  retries: 36
-  delay: 5
+  retries: 12
+  delay: 6
   until: "'All services started' in agent_canvas_startup_logs.stdout"
 
 - name: Verify Agent Canvas container is running
