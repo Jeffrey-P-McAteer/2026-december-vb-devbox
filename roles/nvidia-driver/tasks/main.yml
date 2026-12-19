@@ -54,6 +54,33 @@
         else 'Requested proprietary NVIDIA driver is missing or incorrect. Installation required.'
       }}
 
+- name: Detect Debian-managed NVIDIA driver
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 'nvidia-driver*' 'nvidia-kernel-dkms*'
+  register: nvidia_apt_driver
+  changed_when: false
+  failed_when: false
+
+- name: Detect Debian-managed NVIDIA driver
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 'nvidia-driver*' 'nvidia-kernel-dkms*'
+  register: nvidia_apt_driver
+  changed_when: false
+  failed_when: false
+
+- name: Accept existing Debian-managed NVIDIA driver
+  ansible.builtin.set_fact:
+    nvidia_driver_already_installed: true
+  when: nvidia_apt_driver.stdout | trim != ""
+
+- name: Warn about existing Debian-managed NVIDIA driver
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: A Debian-managed NVIDIA driver is installed
+      ({{ nvidia_apt_driver.stdout | trim }}).
+      Skipping the NVIDIA .run installer and retaining the existing driver.
+  when: nvidia_apt_driver.stdout | trim != ""
+
 # -------------------------------------------------------------------
 # Installation: this entire block is skipped when the correct driver
 # is already installed.
