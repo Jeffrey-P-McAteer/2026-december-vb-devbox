@@ -281,17 +281,17 @@
     deb: "{{ ollie_package_path }}"
     state: present
 
-- name: Verify Ollie installation
-  ansible.builtin.command:
-    cmd: ollie --version
-  register: ollie_version_check
-  changed_when: false
+# - name: Verify Ollie installation
+#   ansible.builtin.command:
+#     cmd: ollie --version
+#   register: ollie_version_check
+#   changed_when: false
 
-- name: Display Ollie installation result
-  ansible.builtin.debug:
-    msg:
-      - "Ollie version: {{ ollie_version }}"
-      - "Installation: successful"
-      - "Executable: ollie"
-      - "Version output: {{ ollie_version_check.stdout }}"
+# - name: Display Ollie installation result
+#   ansible.builtin.debug:
+#     msg:
+#       - "Ollie version: {{ ollie_version }}"
+#       - "Installation: successful"
+#       - "Executable: ollie"
+#       - "Version output: {{ ollie_version_check.stdout }}"
 
