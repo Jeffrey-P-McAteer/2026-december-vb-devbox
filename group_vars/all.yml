@@ -112,6 +112,7 @@ managed_packages:
   - lm-sensors
   - smartmontools
   - nvme-cli
+  - nvtop
   - ethtool
   - dmidecode
   # Storage and filesystem tools
