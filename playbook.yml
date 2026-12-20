@@ -14,6 +14,7 @@
     - agent-canvas
     - nvidia-driver
     - ollama
+    - alpaca
     - deployment
 
 
