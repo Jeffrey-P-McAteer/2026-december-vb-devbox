@@ -1,0 +1,133 @@
+
+---
+- name: Install Alpaca desktop application
+  become: true
+  block:
+
+    # ---------------------------------------------------------
+    # Validate operating system
+    # ---------------------------------------------------------
+
+    - name: Verify Debian operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+        fail_msg: "Alpaca installation requires a Debian-based operating system."
+
+    # ---------------------------------------------------------
+    # Install host dependencies
+    # ---------------------------------------------------------
+
+    - name: Install Flatpak and desktop dependencies
+      ansible.builtin.apt:
+        name:
+          # Flatpak and sandbox infrastructure
+          - flatpak
+          - bubblewrap
+          - xdg-dbus-proxy
+
+          # Desktop integration
+          - xdg-desktop-portal
+          - xdg-desktop-portal-gtk
+
+          # GTK and desktop integration support
+          - dbus-x11
+          - desktop-file-utils
+          - gtk-update-icon-cache
+          - hicolor-icon-theme
+          - shared-mime-info
+          - xdg-user-dirs
+
+          # System integration and certificates
+          - ca-certificates
+          - p11-kit
+          - policykit-1
+
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        install_recommends: true
+
+    # ---------------------------------------------------------
+    # Verify Flatpak installation
+    # ---------------------------------------------------------
+
+    - name: Check Flatpak executable
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - --version
+      register: alpaca_flatpak_version
+      changed_when: false
+
+    - name: Display Flatpak version
+      ansible.builtin.debug:
+        msg: "Using {{ alpaca_flatpak_version.stdout }}"
+
+    # ---------------------------------------------------------
+    # Configure Flathub
+    # ---------------------------------------------------------
+
+    - name: Check existing system Flatpak remotes
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - remotes
+          - --system
+          - --columns=name
+      register: alpaca_flatpak_remotes
+      changed_when: false
+
+    - name: Add Flathub system repository
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - remote-add
+          - --system
+          - --if-not-exists
+          - flathub
+          - https://dl.flathub.org/repo/flathub.flatpakrepo
+      when: "'flathub' not in alpaca_flatpak_remotes.stdout_lines
+
+    # ---------------------------------------------------------
+    # Install Alpaca
+    # ---------------------------------------------------------
+
+    - name: Check whether Alpaca is already installed
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - info
+          - --system
+          - com.jeffser.Alpaca
+      register: alpaca_install_status
+      changed_when: false
+      failed_when: false
+
+    - name: Install Alpaca from Flathub
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - install
+          - --system
+          - --noninteractive
+          - --assumeyes
+          - flathub
+          - com.jeffser.Alpaca
+      when: alpaca_install_status.rc != 0
+
+    # ---------------------------------------------------------
+    # Verify installation
+    # ---------------------------------------------------------
+
+    - name: Verify Alpaca system installation
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - info
+          - --system
+          - com.jeffser.Alpaca
+      changed_when: false
+
+  tags:
+    - alpaca
