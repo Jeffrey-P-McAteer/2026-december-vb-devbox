@@ -41,7 +41,7 @@
           # System integration and certificates
           - ca-certificates
           - p11-kit
-          - policykit-1
+          - polkitd
 
         state: present
         update_cache: true
